@@ -17,7 +17,7 @@ Track: Cybersecurity & Privacy | Team: Git Secure  | Members: Pradnya Dange
 | 3. Risk, allowlist, reports | Risk ranking, safe allowlist suggestions, Markdown/HTML reports, rate-limit handling, multi-line secret masking | **Done** |
 | 4a. Auto-fix | Preview and apply fixes on a separate review branch | **Done** |
 | 4b. Recovery guidance | Rotation playbook and a generated pull request description | **Done** |
-| 5. Demo and submission | Demo repo, slides, recording | In progress |
+| 5. Blast-radius & Dashboard | `blast` lineage analyzer, verified worktree fix, interactive web dashboard & SARIF export | **Done** |
 
 This README documents what exists **today (Phases 1 to 4b)**. See [Known Limitations](#known-limitations).
 
@@ -46,6 +46,8 @@ Gitleaks provides git-history, directory and stdin scanning, a regex and entropy
 | Private keys span many lines | Multi-line secrets are fully redacted | 3 |
 | Detects but never fixes | Auto-fix on a review branch (env vars, `.env.example`, `.gitignore`) | 4a |
 | No recovery guidance | Rotation playbook and a pull request description | 4b |
+| No exposure scope or propagation graph | `blast` subcommand & `--with-blast` (git lineage, downstream refs, Mermaid diagram) | 5 |
+| Static JSON only, no interactive triage UI | `serve` web dashboard with Finding Detail Drawer, verdict overrides, baseline & SARIF 2.1.0 export | 5 |
 
 ## Results So Far
 

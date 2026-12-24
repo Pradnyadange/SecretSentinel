@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/zricethezav/gitleaks/v8/audit"
 	"github.com/zricethezav/gitleaks/v8/cmd/scm"
+	"github.com/zricethezav/gitleaks/v8/internal/blast"
 	"github.com/zricethezav/gitleaks/v8/report"
 	"github.com/zricethezav/gitleaks/v8/sources"
 )
@@ -39,6 +40,8 @@ var (
 	fixIncludeReview   bool
 	playbookOutput     string
 	prDescOutput       string
+	withBlast          bool
+	verifyCmd          string
 )
 
 var auditCmd = &cobra.Command{
@@ -265,8 +268,31 @@ var auditCmd = &cobra.Command{
 			}
 		}
 
+		var blastMD string
+		if withBlast && len(enriched) > 0 {
+			var blastResults []blast.BlastResult
+			for _, ef := range enriched {
+				res, bErr := blast.AnalyzeFinding(targetPath, ef)
+				if bErr != nil {
+					log.Warn().Err(bErr).Str("file", ef.File).Msg("blast analysis failed for finding")
+					continue
+				}
+				blastResults = append(blastResults, res)
+			}
+			blastMD = blast.RenderMarkdownSection(blastResults)
+		}
+
+		var verifyStatus audit.VerificationStatus
+		if applyFix {
+			verifyStatus, _ = audit.VerifyWorktreeFix(targetPath, verifyCmd)
+		}
+
 		if playbookOutput != "" {
-			opts := audit.PlaybookOptions{FixSummary: fixSum}
+			opts := audit.PlaybookOptions{
+				FixSummary:         fixSum,
+				BlastMarkdown:      blastMD,
+				VerificationStatus: verifyStatus,
+			}
 			if err := audit.WritePlaybookFile(enriched, playbookOutput, opts); err != nil {
 				log.Error().Err(err).Msg("failed to write rotation playbook")
 			} else {
@@ -353,4 +379,6 @@ func init() {
 	auditCmd.Flags().BoolVar(&fixIncludeReview, "fix-include-review", false, "include findings with needs_review verdict in auto-fix")
 	auditCmd.Flags().StringVar(&playbookOutput, "playbook", "", "generate credential rotation playbook markdown file")
 	auditCmd.Flags().StringVar(&prDescOutput, "pr-description", "", "generate pull request remediation description markdown file")
+	auditCmd.Flags().BoolVar(&withBlast, "with-blast", false, "run blast-radius & git lineage analysis on findings")
+	auditCmd.Flags().StringVar(&verifyCmd, "verify-cmd", "", "optional command to run inside the fix worktree to verify remediation")
 }

@@ -137,3 +137,30 @@ func (g *GitRepo) Commit(message string) error {
 	_, err := g.run("-c", "user.name=SecretSentinel", "-c", "user.email=secretsentinel@gitleaks.io", "commit", "-m", message)
 	return err
 }
+
+// VerificationStatus represents the outcome of post-fix worktree verification.
+type VerificationStatus string
+
+const (
+	VerifyPassed  VerificationStatus = "PASSED"
+	VerifyFailed  VerificationStatus = "FAILED"
+	VerifySkipped VerificationStatus = "SKIPPED"
+)
+
+// VerifyWorktreeFix runs an optional verification command inside the worktree
+// and returns PASSED, FAILED, or SKIPPED.
+func VerifyWorktreeFix(worktreeDir, verifyCmd string) (VerificationStatus, string) {
+	if strings.TrimSpace(verifyCmd) == "" {
+		return VerifySkipped, "no --verify-cmd specified"
+	}
+	parts := strings.Fields(verifyCmd)
+	cmd := exec.Command(parts[0], parts[1:]...)
+	cmd.Dir = worktreeDir
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return VerifyFailed, fmt.Sprintf("%v", err)
+	}
+	return VerifyPassed, "verification command succeeded"
+}
