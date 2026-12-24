@@ -120,7 +120,9 @@ func EscapeMarkdown(s string) string {
 
 // PlaybookOptions configures playbook and PR description generation
 type PlaybookOptions struct {
-	FixSummary *FixSummary
+	FixSummary         *FixSummary
+	BlastMarkdown      string
+	VerificationStatus VerificationStatus
 }
 
 // GeneratePlaybook creates a credential rotation markdown document for real secrets and needs_review
@@ -300,6 +302,15 @@ func GeneratePlaybook(findings []EnrichedFinding, opts ...PlaybookOptions) strin
 	b.WriteString("Credential removal from source code does not remove it from Git commit history. Anyone with clone or pull access can read previous commits. ")
 	b.WriteString("Rotating and invalidating the credential at the provider is the primary and essential fix. ")
 	b.WriteString("Do not attempt destructive Git history rewriting (such as `git filter-repo` or `git filter-branch`) without coordination, as forced pushes break shared branches.\n")
+
+	if len(opts) > 0 {
+		if opts[0].VerificationStatus != "" {
+			b.WriteString(fmt.Sprintf("\n## Worktree Fix Verification\n\n- **Status:** `%s`\n", opts[0].VerificationStatus))
+		}
+		if opts[0].BlastMarkdown != "" {
+			b.WriteString(opts[0].BlastMarkdown)
+		}
+	}
 
 	return b.String()
 }

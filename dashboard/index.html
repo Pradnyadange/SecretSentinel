@@ -358,6 +358,109 @@
       text-align: center;
       color: var(--text-muted);
     }
+    /* Slide-over Finding Detail Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 250;
+      display: none;
+    }
+    .drawer-backdrop.open { display: block; }
+    .detail-drawer {
+      position: fixed;
+      top: 0;
+      right: -520px;
+      width: 500px;
+      max-width: 95vw;
+      height: 100vh;
+      background: var(--card-bg);
+      border-left: 1px solid var(--border);
+      z-index: 260;
+      transition: right 0.22s ease;
+      display: flex;
+      flex-direction: column;
+      box-shadow: -8px 0 24px rgba(0, 0, 0, 0.4);
+    }
+    .detail-drawer.open { right: 0; }
+    .drawer-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .drawer-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .drawer-section {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: var(--bg);
+    }
+    .drawer-section h4 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .export-dropdown { position: relative; display: inline-block; }
+    .export-menu {
+      position: absolute;
+      right: 0;
+      top: 110%;
+      min-width: 220px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      display: none;
+      z-index: 150;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .export-menu.open { display: block; }
+    .export-menu button {
+      width: 100%;
+      text-align: left;
+      background: none;
+      border: none;
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.875rem;
+    }
+    .export-menu button:hover { background: var(--badge-bg); }
+    .mode-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--badge-bg);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      margin-left: 8px;
+    }
+    .auto-ignored-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      background: var(--badge-bg);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      margin-left: 6px;
+    }
+    tr.finding-row { cursor: pointer; }
+    tr.finding-row:hover { background: rgba(88, 166, 255, 0.06); }
   </style>
 </head>
 <body>
@@ -400,6 +503,16 @@
       </div>
       <div id="scan-nav-actions" style="display: none;">
         <button class="btn" id="btn-back-to-scans">&larr; Back to Scans</button>
+        <button class="btn" id="btn-escalate-ai" style="display:none;">Escalate needs_review to AI</button>
+        <div class="export-dropdown">
+          <button class="btn" id="btn-export-menu">Export ▾</button>
+          <div class="export-menu" id="export-menu">
+            <button data-export="playbook">Rotation Playbook (.md)</button>
+            <button data-export="json">JSON Summary (.json)</button>
+            <button data-export="sarif">SARIF 2.1.0 (.sarif)</button>
+            <button data-export="baseline">Baseline (.secretsentinel-baseline.json)</button>
+          </div>
+        </div>
         <button class="btn btn-danger" id="btn-delete-scan">Delete Scan</button>
       </div>
     </div>
@@ -1623,6 +1736,141 @@
 
     // Initialize application
     initAuth();
+  </script>
+  <!-- Finding Detail Slide-Over Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="detail-drawer" id="detail-drawer" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <strong id="drawer-rule-id" style="color: var(--heading);">Finding Details</strong>
+        <div id="drawer-masked-secret" style="font-family: monospace; font-size: 0.85rem; color: var(--text-muted);"></div>
+      </div>
+      <button class="btn" id="drawer-close">✕</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+  <script>
+    (function() {
+      const SELF_ARTIFACT_PATTERNS = [/^\.triage\/.*\.json$/i, /\.sarif$/i, /^secretsentinel-report\./i];
+      function isSelfArtifact(file) {
+        return SELF_ARTIFACT_PATTERNS.some((re) => re.test(file || ""));
+      }
+
+      function getProviderChecklist(f) {
+        const file = (f.file || "").toLowerCase();
+        const masked = (f.masked_secret || "").toLowerCase();
+        if (masked.startsWith("lsv2_")) {
+          return ["LangSmith API key detected (`lsv2_`).", "Revoke key in LangSmith Settings -> API Keys.", "Replace with `process.env.LANGCHAIN_API_KEY`."];
+        }
+        if (file.includes("terraform/") || file.endsWith(".tf")) {
+          return ["Infrastructure-as-Code (`terraform/`) exposure.", "Rotate credential at provider AND purge from Terraform state (`terraform state rm`).", "Use `var.api_secret` backed by a secret manager."];
+        }
+        if (file.includes("id_ed25519") || (f.rule_id || "").includes("private-key")) {
+          return ["SSH/TLS private keypair exposure.", "Generate new keypair (`ssh-keygen -t ed25519`).", "Remove old public key from `authorized_keys` / deploy keys."];
+        }
+        return ["Revoke exposed credential in provider console.", "Move secret to environment variable or vault.", "Audit access logs for unauthorized usage."];
+      }
+
+      function getSafeEnvSnippet(f) {
+        const envName = (f.rule_id || "SECRET_KEY").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+        const file = (f.file || "").toLowerCase();
+        if (file.endsWith(".js") || file.endsWith(".ts")) return `const secret = process.env.${envName};`;
+        if (file.endsWith(".py")) return `import os\nsecret = os.environ["${envName}"]`;
+        if (file.endsWith(".go")) return `secret := os.Getenv("${envName}")`;
+        if (file.endsWith(".tf")) return `variable "${envName.toLowerCase()}" {\n  type      = string\n  sensitive = true\n}`;
+        return `${envName}=\${${envName}}`;
+      }
+
+      const drawer = document.getElementById("detail-drawer");
+      const backdrop = document.getElementById("drawer-backdrop");
+      const drawerBody = document.getElementById("drawer-body");
+      const drawerRule = document.getElementById("drawer-rule-id");
+      const drawerMasked = document.getElementById("drawer-masked-secret");
+
+      function closeDrawer() {
+        drawer.classList.remove("open");
+        backdrop.classList.remove("open");
+      }
+      document.getElementById("drawer-close").addEventListener("click", closeDrawer);
+      backdrop.addEventListener("click", closeDrawer);
+
+      window.openFindingDrawer = function(f, onVerdictChange) {
+        drawerRule.textContent = f.rule_id || "Finding";
+        drawerMasked.textContent = f.masked_secret || "[REDACTED]";
+        const lineageStatus = f.commit ? (f.in_history_only ? "Historical Only" : "Active in HEAD") : "Historical data unavailable";
+        const checklist = getProviderChecklist(f).map(item => `<li>${item}</li>`).join("");
+        const snippet = getSafeEnvSnippet(f);
+        const factors = (f.risk_factors && f.risk_factors.length) ? f.risk_factors.map(x => `<li>${x}</li>`).join("") : "<li>Standard risk heuristic</li>";
+
+        drawerBody.innerHTML = `
+          <div class="drawer-section">
+            <h4>Risk Score Breakdown (${f.risk_score ?? 0} / 100 — ${(f.risk_level || "info").toUpperCase()})</h4>
+            <ul style="padding-left:18px;font-size:0.875rem;">${factors}</ul>
+          </div>
+          <div class="drawer-section">
+            <h4>Git Lineage</h4>
+            <div style="font-size:0.875rem;">
+              <div><strong>Status:</strong> ${lineageStatus}</div>
+              <div><strong>Commit:</strong> ${f.commit ? f.commit.slice(0, 12) : "N/A"}</div>
+              <div><strong>Author:</strong> ${f.author || "N/A"}</div>
+              <div><strong>Date:</strong> ${f.date || "N/A"}</div>
+            </div>
+          </div>
+          <div class="drawer-section">
+            <h4>Provider Rotation Checklist</h4>
+            <ul style="padding-left:18px;font-size:0.875rem;">${checklist}</ul>
+          </div>
+          <div class="drawer-section">
+            <h4>Safe Env Refactor</h4>
+            <pre style="background:var(--card-bg);padding:10px;border-radius:6px;overflow-x:auto;font-size:0.8rem;">${snippet}</pre>
+            <button class="btn" id="btn-copy-refactor" style="margin-top:8px;">Copy Safe Env Refactor</button>
+          </div>
+          <div class="drawer-section">
+            <h4>Verdict Override</h4>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn" data-override="real_secret">Confirm Real</button>
+              <button class="btn" data-override="likely_false_positive">Mark False Positive</button>
+              <button class="btn" data-override="ignored">Ignore File/Path</button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("btn-copy-refactor").addEventListener("click", () => {
+          navigator.clipboard?.writeText(snippet);
+        });
+
+        drawerBody.querySelectorAll("[data-override]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const verdict = btn.getAttribute("data-override");
+            f.verdict = verdict;
+            if (f.triage) f.triage.verdict = verdict;
+            try {
+              await fetch("/api/findings/override", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ fingerprint: f.fingerprint || f.file, file: f.file, rule_id: f.rule_id, verdict })
+              });
+            } catch (_) {}
+            if (typeof onVerdictChange === "function") onVerdictChange(f, verdict);
+            closeDrawer();
+          });
+        });
+
+        drawer.classList.add("open");
+        backdrop.classList.add("open");
+      };
+
+      // Export dropdown toggle
+      const exportBtn = document.getElementById("btn-export-menu");
+      const exportMenu = document.getElementById("export-menu");
+      if (exportBtn && exportMenu) {
+        exportBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          exportMenu.classList.toggle("open");
+        });
+        document.addEventListener("click", () => exportMenu.classList.remove("open"));
+      }
+    })();
   </script>
 </body>
 </html>
