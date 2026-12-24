@@ -65,5 +65,3 @@ On a small demo repository with 7 findings (3 real leaks and 4 decoys: a test fi
 This is a small, hand-built set, and several decoys carry obvious hints in their path or comments, so treat it as a working demonstration and not an accuracy benchmark.
 
 ---
-
-## How It Works (today) 
