@@ -67,3 +67,30 @@ This is a small, hand-built set, and several decoys carry obvious hints in their
 ---
 
 ## How It Works (today)
+
+```
+Gitleaks Scan ──▶ Context Masking & Neighbor Scrubbing ──▶ AI / Offline Triage ──▶ Risk Scoring (0–100)
+                                                                                         │
+   ┌─────────────────────────────────────────────────────────────────────────────────────┘
+   ▼
+Blast-Radius & Lineage (`blast`) ──▶ Verified Worktree Auto-Fix (`--apply-fix`) ──▶ Playbook, SARIF & Dashboard (`serve`)
+```
+
+### Quick Start
+
+1. **Audit a repository (offline heuristics + rotation playbook):**
+   ```powershell
+   gitleaks audit . --mode=git --triage --offline --playbook ROTATION_PLAYBOOK.md
+   ```
+2. **Analyze blast radius & git lineage:**
+   ```powershell
+   gitleaks blast . --output blast.json --markdown BLAST_REPORT.md
+   ```
+3. **Apply verified auto-fix on an isolated worktree branch:**
+   ```powershell
+   gitleaks audit . --triage --apply-fix --with-blast --verify-cmd "go test ./..."
+   ```
+4. **Launch the interactive web dashboard & API:**
+   ```powershell
+   gitleaks serve --port 8080 --dir dashboard
+   ```
